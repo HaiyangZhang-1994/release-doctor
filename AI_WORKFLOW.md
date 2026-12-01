@@ -11,12 +11,9 @@ Express service and one static page; state is a few files written atomically.
 
 ## Why this project
 
-<!-- Draft written with Claude; the engineer should rewrite it in their own words. -->
-The role is about automating operations work, and the part of operations that hurts most is a bad
-release: rolling back fast, finding the cause, fixing it, and making sure it cannot come back. That
-loop is where AI can save the most time, and also where trusting it blindly is most dangerous, since
-its output becomes code in production. I wanted a project small enough to explain end to end, where
-the hard questions are real: what the model may do alone, what a human decides, how to prove it.
+AI is already helping us a lot during the software development process. What I wanted to explore with this project is how we can extend that capability beyond development and integrate AI into the entire post-release workflow, from issue detection and root cause analysis to bug fixing and regression testing, and connect all these steps into a single workflow.
+
+Also, since we previously discussed the concept of RSI, I wanted to incorporate a similar idea into this project. Instead of just fixing a bug and moving on, the system can learn from each incident and, with human review and approval, turn that experience into new regression test cases. Over time, the system becomes better at detecting and preventing similar issues, creating a continuous improvement loop.
 
 ## Tools and models
 
