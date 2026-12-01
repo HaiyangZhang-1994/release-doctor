@@ -93,6 +93,12 @@ caught on review and removed. The browser check found that **Repair with AI** st
 for approval, which would let a second repair start on the same failure. It is now disabled until
 the fix is approved or a new test run fails.
 
+**Safe, but tedious.** To keep the bug from becoming the expected answer, Claude's first form had
+empty fields for name and each amount, so the user typed everything. I asked for one generated JSON
+block to correct instead. The rule survived in a cheaper form: the draft holds the live answer, and
+saving it unchanged needs a second click after a warning. Lesson: enforce a safety rule at the one
+risky moment, not by making every save slow.
+
 ## Lessons learned
 
 - Treat model output, at build time and at run time, as untrusted until a test or a check says otherwise.

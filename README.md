@@ -50,11 +50,12 @@ fractional-quantity case, attempt 2 passes) → review the diff → **Approve an
 tests** (8/8).
 
 **Every incident becomes a test.** When the shop gives a wrong quote that no test caught (with v2
-live, set the coupon to `WELCOME5`: a 45.00 order gets free shipping), fill in the answer it
-*should* give under the quote and **Save test case**. Saved cases run in every test run and in
-every repair's sandbox verification. They can only be added, never edited or deleted, and each
-save is audited. The expected fields start empty on purpose: copying the current output would make
-the bug the expected result.
+live, set the coupon to `WELCOME5`: a 45.00 order gets free shipping), the quote drafts a test
+case as one JSON block below it, holding the answer the shop gave. Correct the wrong numbers to
+what it *should* answer and **Save test case**. Saved cases run in every test run and in every
+repair's sandbox verification. They can only be added, never edited or deleted, and each save is
+audited. Saving a draft unchanged takes a second click after a warning, because the current output
+may be the bug.
 
 The same flow as a script, which exits non-zero if any step is wrong (needs a fresh volume):
 

@@ -49,12 +49,13 @@ create v1 ─▶ deploy v1 ─▶ create v2 ─▶ deploy v2 ─▶ [Run tests] 
 ## Every incident becomes a test
 
 A wrong quote that no test caught can be saved as a test case from the dashboard: the cart, plus
-the answer the shop *should* give, typed by a human. Saved cases live in `data/scenarios.json`
+the answer the shop *should* give, confirmed by a human. Each quote drafts the case as one JSON
+block holding the current answer; the human corrects the wrong numbers. Saved cases live in `data/scenarios.json`
 and run with the built-in ones in every test run and every repair's sandbox verification, so a fix
 must also pass what people added. Three rules keep this safe:
 
-- **The expected result comes from a human,** never from the current output (that would make the
-  bug the expected result). The form's expected fields start empty.
+- **The expected result is a human decision.** The draft holds the current output, which may be the
+  bug; saving it unchanged takes a second click after a warning.
 - **Append-only.** A name must be new; nothing can be edited or deleted, so a failing case cannot
   be edited away (invariant 3). Each save is audited.
 - **The model never adds cases.** It sees failing cases as feedback, nothing more.
