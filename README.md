@@ -49,6 +49,13 @@ In the dashboard: **Create release from v1** → **Deploy** → **Create release
 fractional-quantity case, attempt 2 passes) → review the diff → **Approve and deploy** → **Run
 tests** (8/8).
 
+**Every incident becomes a test.** When the shop gives a wrong quote that no test caught (with v2
+live, set the coupon to `WELCOME5`: a 45.00 order gets free shipping), fill in the answer it
+*should* give under the quote and **Save test case**. Saved cases run in every test run and in
+every repair's sandbox verification. They can only be added, never edited or deleted, and each
+save is audited. The expected fields start empty on purpose: copying the current output would make
+the bug the expected result.
+
 The same flow as a script, which exits non-zero if any step is wrong (needs a fresh volume):
 
 ```bash
@@ -59,7 +66,7 @@ node scripts/demo.mjs            # or: node scripts/demo.mjs http://127.0.0.1:87
 
 ```bash
 npm ci
-npm test        # node:test, no network, no API key, ~5 s
+npm test        # 78 tests with node:test, no network, no API key, ~5 s
 ```
 
 | File                        | What it proves                                                        |
@@ -69,6 +76,7 @@ npm test        # node:test, no network, no API key, ~5 s
 | `tests/scopeCheck.test.js`  | Malicious patches (imports, globals, eval, constructor chains, timers) are rejected |
 | `tests/repair.test.js`      | Retry with feedback, scope rejections never run, give-up after 3      |
 | `tests/repairApi.test.js`   | Nothing ships before approval; approval checks the verified hash; SSE |
+| `tests/scenarios.test.js`, `tests/scenariosApi.test.js` | Saved cases: append-only, validated, audited, persisted; tests and repairs run them |
 | `tests/app.test.js`         | HTTP API and the shop endpoint following deploy and rollback          |
 | `tests/llm.test.js`, `tests/diff.test.js`, `tests/mutex.test.js` | Model-output validation, LCS diff, lock |
 
@@ -84,6 +92,7 @@ against it.
 | `POST /api/releases/:id/deploy` | Make a release live (idempotent)                            |
 | `POST /api/rollback {from, reason}` | Switch back to the previous release (no-op if `from` is no longer live) |
 | `POST /api/tests`               | Run the scenarios against the live release in the sandbox   |
+| `POST /api/scenarios {name, items, coupon, expect \| expectError}` | Save a test case (append-only; 409 if the name exists) |
 | `POST /api/repairs`             | Start an AI repair of the release that failed the last run  |
 | `GET /api/repairs/:id/events`   | Server-sent events: diagnosis, attempts, result             |
 | `POST /api/repairs/:id/approve` | Release and deploy the verified fix (hash-checked)          |
@@ -93,7 +102,8 @@ against it.
 
 ```
 server.js            wiring (env → dependencies → app)
-lib/                 app, releases, runTests + sandbox/child, scopeCheck, llm, repair, jobs, diff, mutex
+lib/                 app, releases, scenarios, cart, runTests + sandbox/child, scopeCheck, llm,
+                     repair, jobs, diff, mutex
 public/index.html    the dashboard (static, no build)
 versions/v1, v2      the business code being released (pricing.js)
 scenarios/           test cases for pricing.js (JSON)

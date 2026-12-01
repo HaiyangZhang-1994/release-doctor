@@ -33,6 +33,8 @@ create v1 ─▶ deploy v1 ─▶ create v2 ─▶ deploy v2 ─▶ [Run tests] 
 | `lib/app.js`           | Express routes. All dependencies injected, so tests can fake them.   |
 | `lib/releases.js`      | Immutable releases on disk, the atomic `current` pointer, audit log. |
 | `lib/mutex.js`         | One release operation at a time.                                     |
+| `lib/scenarios.js`     | Built-in cases plus cases saved at runtime (append-only, audited).   |
+| `lib/cart.js`          | Cart validation shared by the shop endpoint and saved cases.         |
 | `lib/runTests.js`      | Runs the scenarios against a file in a sandboxed child process.      |
 | `lib/sandbox/child.js` | The child: imports the module, runs each case, prints JSON.          |
 | `lib/scopeCheck.js`    | Rejects patches that touch other files or use dangerous APIs.        |
@@ -44,7 +46,21 @@ create v1 ─▶ deploy v1 ─▶ create v2 ─▶ deploy v2 ─▶ [Run tests] 
 | `versions/v1, v2`      | The business code being released (`pricing.js`). v2 has bugs.        |
 | `scenarios/*.json`     | Test cases for the business code: input and expected output.         |
 
-State lives in `data/` (gitignored): `releases/<id>/`, `pointer.json` and `audit.jsonl`. No database:
+## Every incident becomes a test
+
+A wrong quote that no test caught can be saved as a test case from the dashboard: the cart, plus
+the answer the shop *should* give, typed by a human. Saved cases live in `data/scenarios.json`
+and run with the built-in ones in every test run and every repair's sandbox verification, so a fix
+must also pass what people added. Three rules keep this safe:
+
+- **The expected result comes from a human,** never from the current output (that would make the
+  bug the expected result). The form's expected fields start empty.
+- **Append-only.** A name must be new; nothing can be edited or deleted, so a failing case cannot
+  be edited away (invariant 3). Each save is audited.
+- **The model never adds cases.** It sees failing cases as feedback, nothing more.
+
+State lives in `data/` (gitignored): `releases/<id>/`, `pointer.json`, `scenarios.json` and
+`audit.jsonl`. No database:
 the data is a handful of small files, and atomic rename gives everything a database would give here.
 
 ## Invariants
@@ -86,6 +102,9 @@ the data is a handful of small files, and atomic rename gives everything a datab
 - Trigger tests from a canary: send a slice of real traffic to the new release and roll back
   automatically on error-rate or latency regressions, keeping the button for manual runs.
 - Hold-out scenarios the model never sees, so a patch cannot overfit to the visible failures.
+- An incident history: store each incident's failures, diagnosis and approved diff, and give the
+  model the most similar past incidents as context (retrieval). With one file and a few incidents
+  this is not worth an index yet; the audit log and the saved cases already keep the record.
 - A container sandbox (`--network none`) when Docker is available, keeping the child process as the
   fallback.
 - Persist repair jobs (SQLite) and add authentication before exposing the dashboard.
@@ -99,3 +118,4 @@ the data is a handful of small files, and atomic rename gives everything a datab
 5. Scope check, LLM client (live and replay), repair loop with SSE progress
 6. Approve: hash check, new release, deploy
 7. Docker Compose, CI, final docs
+8. Save a wrong quote as a test case: append-only store, API, dashboard form

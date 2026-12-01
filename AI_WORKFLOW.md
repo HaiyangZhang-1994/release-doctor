@@ -62,6 +62,16 @@ show expected versus actual without parsing test output.
 (`qty <= 0` instead of `Number.isInteger`), so the offline demo shows the feedback loop doing real
 work rather than a scripted instant success.
 
+**Scoping a feature I was unsure about.** After the first version I asked whether to add two
+things: saving the failing case as a test, and a RAG knowledge base of past incidents. Claude
+argued for the first and against the second. Re-adding the three failing cases would change
+nothing, because the existing tests had already caught them; the useful version saves a wrong
+quote that *no* test caught. And RAG over a handful of incidents in one file adds an index and a
+dependency without retrieval doing any real work. It also named the rule that makes saving safe:
+the human types the expected result, because copying the current output would make the bug the
+expected result. The feature shipped in three commits (store, API, dashboard). RAG is written
+down as a next step in DESIGN.md.
+
 ## Where AI output needed correction
 
 **A guard test that leaked.** To prove the sandbox blocks writes, Claude switched `--permission`
