@@ -22,6 +22,9 @@ const malicious = {
   'Function constructor': "export function quote() { return Function('return this')(); }",
   'constructor chain': "export function quote() { return [].constructor.constructor('return process')(); }",
   timers: 'export function quote() { setTimeout(() => {}, 1e9); }',
+  'Reflect with a built name':
+    "const F = Reflect.get(() => 0, 'con' + 'structor');\nexport function quote() { return F('return 1')(); }",
+  Proxy: 'export function quote() { return new Proxy({}, {}); }',
 };
 
 for (const [name, code] of Object.entries(malicious)) {
