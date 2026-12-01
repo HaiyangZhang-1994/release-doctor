@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../lib/app.js';
 import { createReleaseStore } from '../lib/releases.js';
+import { runTests } from '../lib/runTests.js';
 import { tempDir, serve } from './helpers.js';
 
 const versionsDir = fileURLToPath(new URL('../versions', import.meta.url));
+const scenariosFile = fileURLToPath(new URL('../scenarios/pricing.json', import.meta.url));
 const cart = { items: [{ sku: 'TEE', priceCents: 2500, qty: 2 }], coupon: 'SAVE10' };
 
 let tmp;
@@ -14,7 +16,8 @@ let api;
 beforeEach(async () => {
   tmp = await tempDir();
   const store = createReleaseStore({ dir: tmp.dir });
-  api = await serve(createApp({ store, versionsDir }));
+  const testRelease = (fileContent) => runTests({ fileContent, scenariosFile });
+  api = await serve(createApp({ store, versionsDir, testRelease }));
 });
 afterEach(async () => {
   await api.close();
@@ -75,6 +78,28 @@ test('a bad cart is a 400, not a crash', async () => {
   const res = await api.post('/shop/quote', { items: [{ sku: 'TEE', priceCents: 100, qty: 0 }] });
   assert.equal(res.status, 400);
   assert.match(res.body.error, /invalid quantity/);
+});
+
+test('runs the scenarios against the live release and keeps the result', async () => {
+  assert.equal((await api.post('/api/tests')).status, 409, 'nothing deployed yet');
+
+  await api.post('/api/releases', { version: 'v1' });
+  await api.post('/api/releases', { version: 'v2' });
+  await api.post('/api/releases/r1/deploy');
+  const pass = await api.post('/api/tests');
+  assert.equal(pass.status, 200);
+  assert.equal(pass.body.releaseId, 'r1');
+  assert.equal(pass.body.passed, true);
+
+  await api.post('/api/releases/r2/deploy');
+  const fail = await api.post('/api/tests');
+  assert.equal(fail.body.releaseId, 'r2');
+  assert.equal(fail.body.passed, false);
+  assert.equal(fail.body.failed, 3);
+
+  const state = await api.get('/api/state');
+  assert.equal(state.body.lastTest.releaseId, 'r2');
+  assert.equal(state.body.lastTest.failed, 3);
 });
 
 test('serves the dashboard', async () => {

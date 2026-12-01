@@ -177,6 +177,25 @@
       </section>
 
       <section class="wide">
+        <h2>Tests</h2>
+        <div class="row">
+          <button id="run-tests" class="primary">Run tests on the live release</button>
+          <span id="test-summary" class="muted">Not run yet.</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Scenario</th>
+              <th>Result</th>
+              <th>Expected</th>
+              <th>Actual / error</th>
+            </tr>
+          </thead>
+          <tbody id="test-results"></tbody>
+        </table>
+      </section>
+
+      <section class="wide">
         <h2>Audit log</h2>
         <pre id="audit" class="muted">Empty.</pre>
       </section>
@@ -255,6 +274,8 @@
           }),
         );
 
+        renderTests(state.lastTest);
+
         $('audit').textContent = audit.length
           ? audit
               .slice()
@@ -262,6 +283,27 @@
               .map((e) => `${e.at}  ${e.action.padEnd(8)} ${e.from ?? '-'} -> ${e.to}${e.reason ? `  (${e.reason})` : ''}`)
               .join('\n')
           : 'Empty.';
+      }
+
+      const short = (v) => (v === undefined ? '' : JSON.stringify(v));
+
+      function renderTests(t) {
+        if (!t) return;
+        const verdict = t.passed ? 'PASSED' : 'FAILED';
+        $('test-summary').className = t.passed ? 'ok' : 'bad';
+        $('test-summary').textContent =
+          `${label(t.releaseId)}: ${verdict}, ${t.total - t.failed}/${t.total} scenarios passed` +
+          (t.error ? ` (${t.error}: ${t.message})` : '');
+        $('test-results').replaceChildren(
+          ...t.results.map((r) =>
+            el('tr', {}, [
+              el('td', { textContent: r.name }),
+              el('td', { textContent: r.pass ? 'pass' : 'FAIL', className: r.pass ? 'ok' : 'bad' }),
+              el('td', {}, [el('code', { textContent: short(r.expected) })]),
+              el('td', {}, [el('code', { textContent: r.error ?? short(r.actual) })]),
+            ]),
+          ),
+        );
       }
 
       async function refresh() {
@@ -273,6 +315,8 @@
         act(e.target, () =>
           api('POST', '/api/rollback', { from: state.pointer.current, reason: 'manual rollback' }),
         );
+
+      $('run-tests').onclick = (e) => act(e.target, () => api('POST', '/api/tests'));
 
       $('quote').onclick = (e) =>
         act(e.target, async () => {
