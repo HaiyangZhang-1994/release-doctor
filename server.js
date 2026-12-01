@@ -32,9 +32,10 @@ const llm =
 
 const store = createReleaseStore({ dir: dataDir });
 const scenarios = createScenarioStore({ builtinFile: scenariosFile, dir: dataDir, record: store.note });
-// Every run, including a repair's verification, uses the built-in and the saved cases.
-const testRelease = async (fileContent) =>
-  runTests({ fileContent, cases: (await scenarios.all()).cases });
+// Every run, including a repair's verification, uses the built-in and the saved cases, plus the
+// reported case of the incident being repaired.
+const testRelease = async (fileContent, extra = []) =>
+  runTests({ fileContent, cases: [...(await scenarios.all()).cases, ...extra] });
 const app = createApp({ store, scenarios, versionsDir: `${root}versions`, testRelease, llm });
 
 app.listen(port, host, () => {

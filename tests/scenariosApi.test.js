@@ -38,8 +38,8 @@ beforeEach(async () => {
     jobs,
     versionsDir: path('../versions'),
     llm: createReplayLlm({ fixturesDir: path('../fixtures/llm'), delayMs: 0 }),
-    testRelease: async (fileContent) =>
-      runTests({ fileContent, cases: (await scenarios.all()).cases }),
+    testRelease: async (fileContent, extra = []) =>
+      runTests({ fileContent, cases: [...(await scenarios.all()).cases, ...extra] }),
   });
   api = await serve(app);
 });
@@ -86,14 +86,21 @@ test('a bad case is a 400 and a duplicate name a 409', async () => {
   assert.equal((await api.post('/api/scenarios', { ...welcome, name: 'empty cart' })).status, 409);
 });
 
+/** The failed run opens an incident; accept it and wait for the repair to finish. */
+async function repairFailedRun() {
+  const { incidentId } = (await api.post('/api/tests')).body;
+  const job = jobs.get(incidentId);
+  while (!job.waiting) await new Promise((resolve) => setTimeout(resolve, 5));
+  await api.post(`/api/incidents/${incidentId}/accept`);
+  await job.done;
+  return (await api.get(`/api/incidents/${incidentId}`)).body;
+}
+
 test('the repair is verified against saved cases too', async () => {
   // The recorded fix gets WELCOME5 right, so it passes the saved case as well.
   await api.post('/api/scenarios', welcome);
   await deployV2();
-  await api.post('/api/tests');
-  const ok = await api.post('/api/repairs');
-  await jobs.get(ok.body.id).done;
-  const ready = (await api.get(`/api/repairs/${ok.body.id}`)).body;
+  const ready = await repairFailedRun();
   assert.equal(ready.status, 'ready');
   assert.equal(ready.result.verification.total, 9);
   assert.equal(ready.result.verification.failed, 0);
@@ -106,9 +113,6 @@ test('a saved case the fix does not satisfy stops the repair', async () => {
     expect: { subtotal: 5000, discount: 600, shipping: 599, total: 4999 },
   });
   await deployV2();
-  await api.post('/api/tests');
-  const started = await api.post('/api/repairs');
-  await jobs.get(started.body.id).done;
-  const job = (await api.get(`/api/repairs/${started.body.id}`)).body;
+  const job = await repairFailedRun();
   assert.equal(job.status, 'failed');
 });
