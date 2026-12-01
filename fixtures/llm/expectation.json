@@ -1,0 +1,6 @@
+{
+  "reasoning": "Subtotal 2 × 2500 = 5000. WELCOME5 takes min(500, 5000) = 500 off, so the goods cost 4500. Free shipping needs at least 4900 after the discount, so shipping is 599 and the total 4500 + 599 = 5099.",
+  "outcome": "quote",
+  "expect": { "subtotal": 5000, "discount": 500, "shipping": 599, "total": 5099 },
+  "expectError": ""
+}

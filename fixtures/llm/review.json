@@ -1,0 +1,4 @@
+{
+  "recommendation": "add",
+  "reason": "The rule it checks, free shipping decided after the discount, is already covered by the SAVE10 case, which fails on the broken release for the same reason. But no existing case uses WELCOME5, a fixed-amount coupon on a different code path, and this case failed on the broken release and passes with the fix. Adding it protects the new coupon from the same regression."
+}
