@@ -77,6 +77,10 @@ const state = await call('GET', '/api/state');
 if (state.releases.length > 0) {
   throw new Error('the service already has releases; reset it first (docker compose down -v)');
 }
+if (state.llmMode !== 'replay') {
+  // The checks below expect the recorded answers; a live model may word or decide things differently.
+  throw new Error(`the demo needs the replay LLM, but the service runs ${state.llmMode}; start it with LLM_MODE=replay`);
+}
 console.log(`Release Doctor at ${base} (LLM: ${state.llmMode})`);
 
 step('Create and deploy v1');
