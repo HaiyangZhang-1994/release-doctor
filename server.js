@@ -6,14 +6,19 @@ import { createReleaseStore } from './lib/releases.js';
 import { runTests } from './lib/runTests.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? '127.0.0.1';
 const dataDir = process.env.DATA_DIR ?? `${root}data`;
 const scenariosFile = `${root}scenarios/pricing.json`;
 
 // live when an API key is present, unless LLM_MODE=replay; replay needs no key.
-const apiKey = process.env.ANTHROPIC_API_KEY;
-const llmMode = process.env.LLM_MODE ?? (apiKey ? 'live' : 'replay');
+// Empty strings (as Docker Compose passes unset variables) count as unset.
+const apiKey = process.env.ANTHROPIC_API_KEY || undefined;
+const llmMode = process.env.LLM_MODE || (apiKey ? 'live' : 'replay');
+if (!['live', 'replay'].includes(llmMode)) {
+  console.error(`LLM_MODE must be live or replay, not ${llmMode}`);
+  process.exit(1);
+}
 if (llmMode === 'live' && !apiKey) {
   console.error('LLM_MODE=live needs ANTHROPIC_API_KEY');
   process.exit(1);
