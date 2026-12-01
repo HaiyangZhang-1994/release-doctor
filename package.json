@@ -7,6 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node server.js",
+    "demo": "node scripts/demo.mjs",
     "test": "node --test"
   },
   "dependencies": {

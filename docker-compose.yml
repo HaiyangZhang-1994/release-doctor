@@ -1,0 +1,18 @@
+services:
+  release-doctor:
+    build: .
+    ports:
+      - '127.0.0.1:${HOST_PORT:-8787}:8787' # loopback only: the dashboard has no login
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # optional; without it the replay LLM is used
+      LLM_MODE: ${LLM_MODE:-}
+    volumes:
+      - data:/data # releases, pointer and audit log survive restarts
+    read_only: true # the service writes only to /data and the sandbox's /tmp
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  data:
