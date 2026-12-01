@@ -172,28 +172,12 @@
       #diff span {
         display: block;
       }
-      input[type='text'],
-      input[type='number'] {
-        font: inherit;
-        padding: 4px 8px;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        min-width: 0;
+      #case-json {
+        min-height: 320px;
+        margin-bottom: 8px;
       }
-      #case-name {
-        flex: 1;
-      }
-      .expect {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
-        margin-bottom: 12px;
-      }
-      .expect label {
-        display: flex;
-        flex-direction: column;
-        color: var(--muted);
-        font-size: 12px;
+      .warn {
+        color: #a15c00;
       }
       .tag {
         font-size: 11px;
@@ -243,23 +227,12 @@
 
         <h3>Wrong answer? Save this cart as a test case</h3>
         <p class="muted" style="margin: 0 0 8px">
-          Enter what the shop <em>should</em> answer, not what it returned. Saved cases run in every
-          test and every AI repair, and cannot be edited or deleted.
+          Each quote drafts a test case below, with the answer the live release gave. Correct the
+          wrong numbers to what the shop <em>should</em> answer, then save. For an order that must
+          be refused, replace <code>"expect"</code> with <code>"expectError": "RangeError"</code>.
+          Saved cases run in every test and every AI repair, and cannot be edited or deleted.
         </p>
-        <div class="row">
-          <input id="case-name" type="text" maxlength="120" placeholder="Test case name" />
-        </div>
-        <div class="row">
-          <label><input type="radio" name="case-kind" value="quote" checked /> returns this quote</label>
-          <label><input type="radio" name="case-kind" value="error" /> throws</label>
-          <input id="case-error" type="text" value="RangeError" size="12" disabled />
-        </div>
-        <div class="expect" id="case-expect">
-          <label>subtotal (cents)<input type="number" min="0" step="1" data-key="subtotal" /></label>
-          <label>discount<input type="number" min="0" step="1" data-key="discount" /></label>
-          <label>shipping<input type="number" min="0" step="1" data-key="shipping" /></label>
-          <label>total<input type="number" min="0" step="1" data-key="total" /></label>
-        </div>
+        <textarea id="case-json" spellcheck="false" placeholder="Get a quote to draft a test case."></textarea>
         <div class="row">
           <button id="save-case">Save test case</button>
           <span id="case-status" class="muted"></span>
@@ -531,21 +504,38 @@
       $('approve').onclick = (e) =>
         act(e.target, () => api('POST', `/api/repairs/${followingId}/approve`));
 
+      // ---- Each quote drafts a test case as one editable JSON block ----
+      let drafted = null; // the draft exactly as generated, to notice an unchanged answer
+      let confirmUnchanged = false;
+
+      function draftName({ items, coupon }) {
+        const goods = items.map((i) => `${i.sku} x${i.qty}`).join(', ') || 'empty cart';
+        return `${goods}${coupon ? ` with ${coupon}` : ''}`;
+      }
+
+      function showDraft(cart, quote) {
+        const draft = { name: draftName(cart), items: cart.items, coupon: cart.coupon ?? null, expect: quote };
+        drafted = JSON.stringify(draft);
+        confirmUnchanged = false;
+        $('case-json').value = JSON.stringify(draft, null, 2);
+        $('save-case').textContent = 'Save test case';
+        $('case-status').className = 'muted';
+        $('case-status').textContent = 'Drafted from this quote: correct what is wrong, then save.';
+      }
+
       $('quote').onclick = (e) =>
         act(e.target, async () => {
-          const result = await api('POST', '/shop/quote', JSON.parse($('cart').value));
+          const cart = JSON.parse($('cart').value);
+          const result = await api('POST', '/shop/quote', cart);
           $('quote-result').textContent = JSON.stringify(result, null, 2);
+          showDraft(cart, result);
         });
 
-      // ---- Save the cart as a test case: the human types the correct answer ----
-      const caseKind = () => document.querySelector('input[name="case-kind"]:checked').value;
-      document.querySelectorAll('input[name="case-kind"]').forEach((radio) => {
-        radio.onchange = () => {
-          const error = caseKind() === 'error';
-          $('case-error').disabled = !error;
-          $('case-expect').querySelectorAll('input').forEach((input) => (input.disabled = error));
-        };
-      });
+      $('case-json').oninput = () => {
+        confirmUnchanged = false;
+        $('save-case').textContent = 'Save test case';
+        if ($('case-status').className === 'warn') $('case-status').textContent = '';
+      };
 
       $('save-case').onclick = (e) =>
         act(e.target, async () => {
@@ -560,19 +550,26 @@
         });
 
       async function saveCase() {
-        const { items, coupon } = JSON.parse($('cart').value);
-        const body = { name: $('case-name').value, items, coupon };
-        if (caseKind() === 'error') {
-          body.expectError = $('case-error').value.trim();
-        } else {
-          body.expect = {};
-          for (const input of $('case-expect').querySelectorAll('input')) {
-            if (input.value === '') throw new Error(`enter the expected ${input.dataset.key}`);
-            body.expect[input.dataset.key] = Number(input.value);
-          }
+        let body;
+        try {
+          body = JSON.parse($('case-json').value);
+        } catch (err) {
+          throw new Error(`the test case is not valid JSON: ${err.message}`);
+        }
+        // The draft holds the live release's answer. Saved unchanged, it would record today's
+        // behavior as correct (a bug included), so ask for a second click first.
+        if (JSON.stringify(body) === drafted && !confirmUnchanged) {
+          confirmUnchanged = true;
+          $('save-case').textContent = 'Save anyway';
+          $('case-status').className = 'warn';
+          $('case-status').textContent =
+            'The expected answer is exactly what the live release returned. Save only if it is correct.';
+          return;
         }
         const saved = await api('POST', '/api/scenarios', body);
-        $('case-name').value = '';
+        drafted = null;
+        confirmUnchanged = false;
+        $('save-case').textContent = 'Save test case';
         $('case-status').className = 'ok';
         $('case-status').textContent = `Saved "${saved.name}". Run the tests to see it.`;
       }
