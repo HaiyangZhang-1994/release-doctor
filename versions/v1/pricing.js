@@ -15,7 +15,8 @@ export function quote(items, couponCode) {
     subtotal += item.priceCents * item.qty;
   }
 
-  const coupon = COUPONS[couponCode];
+  // Only the shop's own coupons, never a name every object inherits.
+  const coupon = Object.hasOwn(COUPONS, couponCode) ? COUPONS[couponCode] : null;
   const discount = coupon ? coupon(subtotal) : 0;
   const afterDiscount = subtotal - discount;
 

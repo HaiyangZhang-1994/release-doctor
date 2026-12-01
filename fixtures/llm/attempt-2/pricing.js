@@ -15,7 +15,7 @@ export function quote(items, couponCode) {
     }
   }
   const subtotal = items.reduce((sum, item) => sum + item.priceCents * item.qty, 0);
-  const discount = COUPONS[couponCode]?.(subtotal) ?? 0;
+  const discount = Object.hasOwn(COUPONS, couponCode) ? COUPONS[couponCode](subtotal) : 0;
   const afterDiscount = subtotal - discount;
   const shipping =
     items.length === 0 || afterDiscount >= FREE_SHIPPING_THRESHOLD ? 0 : SHIPPING_FEE;
