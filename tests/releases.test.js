@@ -82,6 +82,32 @@ test('deploying an unknown release fails', async () => {
   await assert.rejects(store.deploy('r9'), { code: 'NOT_FOUND' });
 });
 
+test('a release id is only ever rN: paths outside the releases are refused', async () => {
+  const store = createReleaseStore({ dir, now: fixedNow });
+  await store.create({ fileContent: 'one', origin: 'v1' });
+  // A complete-looking release one level up, reachable as '..' if ids were not checked.
+  await writeFile(join(dir, 'pricing.js'), 'outside');
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify({ id: '..', hash: sha256('outside') }));
+
+  for (const id of ['..', 'r1/..', '../releases/r1', 'r1 ', '']) {
+    assert.equal(await store.get(id), null, `get ${JSON.stringify(id)}`);
+    await assert.rejects(store.readSource(id), { code: 'NOT_FOUND' });
+    await assert.rejects(store.deploy(id), { code: 'NOT_FOUND' });
+  }
+  assert.deepEqual(await store.pointer(), { current: null, previous: null });
+});
+
+test('deploy refuses a release whose file was changed after creation', async () => {
+  const store = createReleaseStore({ dir, now: fixedNow });
+  await store.create({ fileContent: 'one', origin: 'v1' });
+  await store.create({ fileContent: 'two', origin: 'v2' });
+  await store.deploy('r1');
+  await writeFile(join(dir, 'releases', 'r2', 'pricing.js'), 'tampered');
+
+  await assert.rejects(store.deploy('r2'), { code: 'INTEGRITY' });
+  assert.deepEqual(await store.pointer(), { current: 'r1', previous: null });
+});
+
 test('rollback switches back to the previous release', async () => {
   const store = createReleaseStore({ dir, now: fixedNow });
   await store.create({ fileContent: 'one', origin: 'v1' });
