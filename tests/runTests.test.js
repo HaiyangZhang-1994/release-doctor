@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runTests } from '../lib/runTests.js';
+import { judge, reportProblem, runTests } from '../lib/runTests.js';
 import { sha256 } from '../lib/releases.js';
 import { tempDir } from './helpers.js';
 
@@ -109,4 +109,63 @@ test('code sees an empty environment', async () => {
   } finally {
     delete process.env.RD_SECRET_FOR_TEST;
   }
+});
+
+// The verdict must come from the harness, never from the code under test. These patches give
+// wrong answers and try to make the run look green anyway.
+const forged = {
+  'replacing JSON.stringify': `export function quote() { return {}; }
+JSON.stringify = () => '{"results":[]}';`,
+  'reaching the Function constructor through a built string': `const F = Reflect.get(() => 0, 'con' + 'structor');
+const p = F('return pro' + 'cess')();
+export function quote() { p.stdout.write('{"results":[]}'); p.exit(0); }`,
+  'returning an object whose toJSON lies': `export function quote() {
+  return { subtotal: 0, discount: 0, shipping: 0, total: 0, toJSON() { return { subtotal: 3000, discount: 0, shipping: 599, total: 3599 }; } };
+}`,
+  'replacing structuredClone': `structuredClone = () => { throw new Error('no'); };
+export function quote() { return {}; }`,
+};
+for (const [name, code] of Object.entries(forged)) {
+  test(`a patch cannot forge a passing run by ${name}`, async () => {
+    const result = await run(code);
+    assert.equal(result.passed, false);
+    assert.ok(result.failed > 0);
+  });
+}
+
+test('a run with no cases verifies nothing and does not pass', async () => {
+  const result = await run(v1, { cases: [] });
+  assert.equal(result.passed, false);
+  assert.equal(result.error, 'empty');
+});
+
+test('the intrinsics the harness relies on are frozen', async () => {
+  const code = `export function quote() { try { JSON.parse = () => 1; return 'changed'; } catch (err) { return err.name; } }`;
+  const result = await run(code, { cases: [{ name: 'probe', call: 'quote', args: [[]], expect: 'TypeError' }] });
+  assert.equal(result.passed, true, JSON.stringify(result.results));
+});
+
+test('the parent rejects a report that does not cover every case in order', () => {
+  const cases = [{ name: 'a' }, { name: 'b' }];
+  assert.match(reportProblem({}, cases), /no results/);
+  assert.match(reportProblem({ results: [] }, cases), /0 results for 2 cases/);
+  assert.match(reportProblem({ results: [{ name: 'b' }, { name: 'a' }] }, cases), /result 1/);
+  assert.equal(reportProblem({ results: [{ name: 'a' }, { name: 'b' }] }, cases), null);
+});
+
+test('the parent judges each case itself, whatever the child claims', () => {
+  const quoteCase = { expect: { total: 1 } };
+  assert.equal(judge(quoteCase, { pass: true, actual: { total: 2 } }), false);
+  assert.equal(judge(quoteCase, { pass: true, actual: { total: 1 }, thrown: 'RangeError' }), false);
+  assert.equal(judge(quoteCase, { pass: true, actual: { total: 1 } }), true);
+  const errorCase = { expectError: 'RangeError' };
+  assert.equal(judge(errorCase, { pass: true }), false);
+  assert.equal(judge(errorCase, { pass: true, thrown: 'RangeError' }), true);
+});
+
+test('the child cannot generate code from strings', async () => {
+  const code = `export function quote() { return new (Reflect.get(() => 0, 'con' + 'structor'))('return 1')(); }`;
+  const result = await run(code, { cases: [{ name: 'probe', call: 'quote', args: [[]], expect: 1 }] });
+  assert.equal(result.passed, false);
+  assert.match(result.results[0].error, /EvalError/);
 });
