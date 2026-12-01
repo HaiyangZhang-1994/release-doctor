@@ -137,6 +137,41 @@
       #error {
         color: var(--bad);
       }
+      td code {
+        word-break: break-all;
+      }
+      #test-results td:first-child {
+        min-width: 180px;
+      }
+      h3 {
+        font-size: 13px;
+        margin: 12px 0 6px;
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 16px;
+      }
+      .log {
+        margin: 0;
+        padding-left: 20px;
+      }
+      .log li {
+        margin-bottom: 4px;
+      }
+      #diff .add {
+        color: var(--ok);
+        background: #e9f7ef;
+      }
+      #diff .del {
+        color: var(--bad);
+        background: #fdecea;
+      }
+      #diff span {
+        display: block;
+      }
     </style>
   </head>
   <body>
@@ -193,6 +228,31 @@
           </thead>
           <tbody id="test-results"></tbody>
         </table>
+      </section>
+
+      <section class="wide">
+        <h2>AI repair <span id="llm-mode" class="pill muted"></span></h2>
+        <div class="row">
+          <button id="repair" class="primary" disabled>Repair with AI</button>
+          <span id="repair-status" class="muted">A failed test run can be repaired here.</span>
+        </div>
+        <div class="split">
+          <div>
+            <h3>Progress</h3>
+            <ol id="repair-log" class="log"></ol>
+          </div>
+          <div>
+            <h3>Diagnosis</h3>
+            <pre id="diagnosis" class="muted">Not started.</pre>
+          </div>
+        </div>
+        <h3>Proposed change to pricing.js</h3>
+        <p id="explanation" class="muted"></p>
+        <pre id="diff" class="muted">No verified patch yet.</pre>
+        <div class="row" style="margin-top: 12px">
+          <button id="approve" class="primary" disabled>Approve and deploy</button>
+          <span id="approve-status" class="muted"></span>
+        </div>
       </section>
 
       <section class="wide">
@@ -275,6 +335,7 @@
         );
 
         renderTests(state.lastTest);
+        renderRepair(state);
 
         $('audit').textContent = audit.length
           ? audit
@@ -306,6 +367,93 @@
         );
       }
 
+      // ---- AI repair: follow a job over server-sent events ----
+      let followingId = null;
+
+      function renderRepair({ lastTest, repair, llmMode }) {
+        $('llm-mode').textContent = llmMode ? `LLM: ${llmMode}` : 'no LLM';
+        // One repair per failed run: blocked while one runs or has a fix waiting for approval.
+        const busy =
+          repair?.status === 'running' ||
+          (repair?.status === 'ready' && repair.releaseId === lastTest?.releaseId);
+        $('repair').disabled = !lastTest || lastTest.passed || busy || !llmMode;
+        if (repair && repair.id !== followingId) follow(repair.id);
+        $('approve').disabled = repair?.status !== 'ready';
+        if (repair?.status === 'approved') {
+          $('repair-status').className = 'ok';
+          $('repair-status').textContent = `Approved and deployed as ${repair.approvedRelease.id}.`;
+          $('approve-status').className = 'ok';
+          $('approve-status').textContent = 'Run the tests again to confirm the live release.';
+        }
+      }
+
+      function logLine(text, cls = '') {
+        $('repair-log').append(el('li', { textContent: text, className: cls }));
+      }
+
+      function showDiff(diff) {
+        $('diff').className = '';
+        $('diff').replaceChildren(
+          ...diff.split('\n').map((line) =>
+            el('span', {
+              textContent: line || ' ',
+              className: line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '',
+            }),
+          ),
+        );
+      }
+
+      function onRepairEvent(e) {
+        if (e.type === 'status') logLine(e.message, 'muted');
+        if (e.type === 'diagnosis') {
+          if ($('diagnosis').classList.contains('muted')) {
+            $('diagnosis').className = '';
+            $('diagnosis').textContent = '';
+          }
+          $('diagnosis').textContent += e.text;
+        }
+        if (e.type === 'attempt') {
+          const detail = {
+            passed: `passed ${e.passedCount}/${e.total} scenarios in the sandbox`,
+            failed: `failed in the sandbox (${e.passedCount}/${e.total}): ${e.failures.map((f) => f.name).join('; ')}`,
+            rejected: `rejected by the scope check, not run: ${e.violations?.join('; ')}`,
+            invalid: `invalid model output: ${e.message}`,
+          }[e.outcome];
+          logLine(`Attempt ${e.attempt} ${detail}`, e.outcome === 'passed' ? 'ok' : 'bad');
+        }
+        if (e.type === 'done') {
+          const r = e.result;
+          $('repair-status').className = e.status === 'ready' ? 'ok' : 'bad';
+          $('repair-status').textContent =
+            e.status === 'ready'
+              ? `Verified fix ready after ${r.attempts} attempt(s). Review it, then approve.`
+              : `Repair failed: ${r.reason}. The rollback stands; fix by hand.`;
+          if (r?.diff) showDiff(r.diff);
+          if (r?.explanation) $('explanation').textContent = r.explanation;
+          refresh();
+        }
+      }
+
+      function follow(id) {
+        followingId = id;
+        $('repair-log').replaceChildren();
+        $('diagnosis').className = 'muted';
+        $('diagnosis').textContent = 'Waiting for the model…';
+        $('diff').className = 'muted';
+        $('diff').textContent = 'No verified patch yet.';
+        $('explanation').textContent = '';
+        $('approve-status').textContent = '';
+        $('repair-status').className = 'muted';
+        $('repair-status').textContent = 'Repair running…';
+        const source = new EventSource(`/api/repairs/${id}/events`);
+        source.onmessage = (msg) => {
+          const event = JSON.parse(msg.data);
+          onRepairEvent(event);
+          if (event.type === 'done') source.close();
+        };
+        source.onerror = () => source.close();
+      }
+
       async function refresh() {
         state = await api('GET', '/api/state');
         render();
@@ -317,6 +465,11 @@
         );
 
       $('run-tests').onclick = (e) => act(e.target, () => api('POST', '/api/tests'));
+
+      $('repair').onclick = (e) => act(e.target, () => api('POST', '/api/repairs'));
+
+      $('approve').onclick = (e) =>
+        act(e.target, () => api('POST', `/api/repairs/${followingId}/approve`));
 
       $('quote').onclick = (e) =>
         act(e.target, async () => {
