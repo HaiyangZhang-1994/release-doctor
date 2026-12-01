@@ -26,6 +26,8 @@ reviews whether the case should join the test set; a human accepts, approves and
   the LLM, a patch changes only `pricing.js`, never change a scenario or a test to make it pass,
   the model advises and a human decides (accept, approve, add a case).
 - A guard belongs on the server with a test, not only in the UI.
+- Whatever gives a verdict (the sandbox harness, a check) must not share mutable state with the code
+  it judges; the parent process judges every case again.
 - Keep logic free of I/O where possible and inject dependencies (clock, filesystem paths, the LLM,
   the test runner), so tests need no network and no API key.
 - Validate every external input: request bodies, model output.

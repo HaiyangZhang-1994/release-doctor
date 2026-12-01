@@ -11,7 +11,12 @@ Express service and one static page; state is a few files written atomically.
 
 ## Why this project
 
-_To be written by the engineer._
+<!-- Draft written with Claude; the engineer should rewrite it in their own words. -->
+The role is about automating operations work, and the part of operations that hurts most is a bad
+release: rolling back fast, finding the cause, fixing it, and making sure it cannot come back. That
+loop is where AI can save the most time, and also where trusting it blindly is most dangerous, since
+its output becomes code in production. I wanted a project small enough to explain end to end, where
+the hard questions are real: what the model may do alone, what a human decides, how to prove it.
 
 ## Tools and models
 
@@ -65,8 +70,8 @@ stays readable in the commit messages.
 made the service container privileged. Claude proposed Node's permission model instead: the child
 process may read only its own temp directory, cannot write, spawn processes or start workers, and
 gets an empty environment, a heap cap and a time limit. It pointed out the gap (the permission
-model does not block the network) and closed it with the static scope check, which rejects network
-APIs before anything runs. That trade-off is written up in DESIGN.md, and the tests show each guard
+model does not block the network) and narrowed it with the static scope check, which rejects network
+APIs before anything runs (see below for how far that held). The trade-off is in DESIGN.md, and the tests show each guard
 holds: a malicious module cannot write a file, read `package.json`, run `whoami`, or see an
 environment secret.
 
@@ -111,11 +116,8 @@ default became 8787 with a `HOST_PORT` override. Compose also passes an unset `L
 string, which `??` does not treat as missing; the server now uses `||` and rejects unknown modes.
 Lesson: run the containerized path before calling a step done.
 
-**A meaningless assertion and a UI state bug.** Claude's first API test contained
-`assert.equal(v2Quote.body.release, undefined)`, which checks a field that never exists; it was
-caught on review and removed. The browser check found that **Repair with AI** stayed enabled while a verified fix waited
-for approval, which would let a second repair start on the same failure. It is now disabled until
-the fix is approved or a new test run fails.
+**A meaningless assertion.** Claude's first API test checked
+`assert.equal(v2Quote.body.release, undefined)`, a field that never exists; review removed it.
 
 **Safe, but tedious.** To keep the bug from becoming the expected answer, Claude's first form had
 empty fields for name and each amount, so the user typed everything. I asked for one generated JSON
@@ -129,6 +131,17 @@ opened a new incident, and the page moved to it, leaving the fix with no Approve
 version had prevented this, but only by disabling a button in the UI, with no test, so the redesign
 dropped it silently. The server now refuses, with a regression test. Lesson: a guard belongs on the
 server with a test; a guard that lives only in the UI disappears in the next rewrite.
+
+**A sandbox that could be told what to report.** Every guard had been switched off once and its
+test failed, yet an outside review (a second model run through OCR, then reproduced by Claude) broke
+two claims. The module under test shared the child process with the harness, so one line,
+`JSON.stringify = () => '{"results":[]}'`, made a wrong patch pass. And `Reflect.get(fn, 'con' +
+'structor')` reached `Function`, and from there `process` and `fetch`, without a forbidden word: the
+scope check never closed the network gap. Now the child runs with frozen intrinsics and no code
+generation, and the parent checks one result per case and judges each case itself. The same review
+found that the coupon `constructor` gave a 100% discount in every version. Lesson: proving a
+guard by removing it only tests the attacks you thought of; whoever gives the verdict must not
+share state with the code being judged.
 
 ## Lessons learned
 

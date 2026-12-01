@@ -75,18 +75,19 @@ node scripts/demo.mjs            # or: node scripts/demo.mjs http://127.0.0.1:87
 
 ```bash
 npm ci
-npm test        # 100 tests with node:test, no network, no API key, ~5 s
+npm test        # 121 tests with node:test, no network, no API key, ~5 s
 ```
 
 | File                        | What it proves                                                        |
 | --------------------------- | --------------------------------------------------------------------- |
 | `tests/releases.test.js`    | Immutable releases, atomic pointer, idempotent deploy/rollback, audit |
-| `tests/runTests.test.js`    | v1 passes, v2 fails; the sandbox blocks writes, reads, processes, env; timeouts |
-| `tests/scopeCheck.test.js`  | Malicious patches (imports, globals, eval, constructor chains, timers) are rejected |
+| `tests/runTests.test.js`    | v1 passes, v2 fails; the sandbox blocks writes, reads, processes, env, code generation; timeouts; a patch cannot forge a passing run |
+| `tests/scopeCheck.test.js`  | Malicious patches (imports, globals, eval, constructor chains, Reflect, timers) are rejected |
+| `tests/pricing.test.js`     | Every shipped `pricing.js` ignores inherited names (`constructor`, ...) as coupons |
 | `tests/repair.test.js`      | Retry with feedback, scope rejections never run, give-up after 3      |
 | `tests/incident.test.js`    | Diagnose → wait for acceptance → repair with the reported case → review; dismiss |
 | `tests/caseReview.test.js`  | Duplicate and catches-the-bug checks; the model only decides open cases |
-| `tests/incidentApi.test.js` | Failed runs and reports open incidents; nothing runs before acceptance, nothing ships before approval; hash-checked approval; case decision audited once; SSE |
+| `tests/incidentApi.test.js` | Failed runs and reports open incidents; nothing runs before acceptance, nothing ships before approval; neither a run nor a report hides a fix awaiting approval; hash-checked approval that refuses if another release went live; case decision audited once; SSE |
 | `tests/scenarios.test.js`, `tests/scenariosApi.test.js` | Saved cases: append-only, validated, audited, persisted; tests and repairs run them |
 | `tests/app.test.js`         | HTTP API and the shop endpoint following deploy and rollback          |
 | `tests/llm.test.js`, `tests/jobs.test.js`, `tests/diff.test.js`, `tests/mutex.test.js` | Model-output validation, jobs that wait for a decision, LCS diff, lock |
