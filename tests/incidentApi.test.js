@@ -122,6 +122,37 @@ test('a failed run does not replace a fix that waits for approval', async () => 
   assert.equal((await api.post(`/api/incidents/${id}/approve`)).status, 200);
 });
 
+test('a reported quote does not replace a fix that waits for approval either', async () => {
+  const id = await failedTests();
+  await acceptedFix(id);
+  const report = await api.post('/api/incidents', welcomeCart);
+  assert.equal(report.status, 409);
+  assert.match(report.body.error, /waiting for approval/);
+  assert.equal((await api.get('/api/state')).body.incident.id, id);
+  assert.equal((await api.post(`/api/incidents/${id}/approve`)).status, 200);
+});
+
+test('approval after rolling back the broken release still ships the fix', async () => {
+  const id = await failedTests();
+  await acceptedFix(id);
+  assert.equal((await api.post('/api/rollback', { from: 'r2' })).body.pointer.current, 'r1');
+  const approved = await api.post(`/api/incidents/${id}/approve`);
+  assert.equal(approved.status, 200);
+  assert.equal((await store.pointer()).current, 'r3');
+});
+
+test('approval is refused when another release went live since the incident opened', async () => {
+  const id = await failedTests();
+  await acceptedFix(id);
+  await api.post('/api/releases', { version: 'v1' });
+  await api.post('/api/releases/r3/deploy');
+  const res = await api.post(`/api/incidents/${id}/approve`);
+  assert.equal(res.status, 409);
+  assert.match(res.body.error, /live release changed/);
+  assert.equal((await store.list()).length, 3, 'no release created from the stale fix');
+  assert.equal((await store.pointer()).current, 'r3');
+});
+
 test('approval deploys exactly the verified file as a new release', async () => {
   const id = await failedTests();
   const job = await acceptedFix(id);
