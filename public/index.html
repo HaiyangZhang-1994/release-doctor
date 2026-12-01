@@ -179,6 +179,52 @@
       .warn {
         color: #a15c00;
       }
+      input[type='text'] {
+        font: inherit;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        min-width: 0;
+      }
+      .steps {
+        list-style: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 0;
+        margin: 0 0 12px;
+      }
+      .steps li {
+        padding: 2px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .steps li.done {
+        color: var(--ok);
+        border-color: var(--ok);
+      }
+      .steps li.current {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      #answer-json {
+        min-height: 130px;
+        margin-bottom: 8px;
+      }
+      .box {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px;
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--muted);
+        margin-top: 12px;
+      }
       .tag {
         font-size: 11px;
         padding: 0 6px;
@@ -222,21 +268,27 @@
         >
         <div class="row" style="margin-top: 8px">
           <button id="quote">Get quote</button>
+          <button id="report" class="danger" disabled>Report this quote as wrong</button>
         </div>
         <pre id="quote-result" class="muted">No quote yet.</pre>
-
-        <h3>Wrong answer? Save this cart as a test case</h3>
-        <p class="muted" style="margin: 0 0 8px">
-          Each quote drafts a test case below, with the answer the live release gave. Correct the
-          wrong numbers to what the shop <em>should</em> answer, then save. For an order that must
-          be refused, replace <code>"expect"</code> with <code>"expectError": "RangeError"</code>.
-          Saved cases run in every test and every AI repair, and cannot be edited or deleted.
+        <p class="muted" style="margin: 8px 0 0">
+          A wrong quote opens an incident: the AI diagnoses it and works out the correct answer.
         </p>
-        <textarea id="case-json" spellcheck="false" placeholder="Get a quote to draft a test case."></textarea>
-        <div class="row">
-          <button id="save-case">Save test case</button>
-          <span id="case-status" class="muted"></span>
-        </div>
+
+        <details>
+          <summary>Or write the test case yourself</summary>
+          <p class="muted" style="margin: 8px 0">
+            Each quote drafts a test case below, with the answer the live release gave. Correct the
+            wrong numbers to what the shop <em>should</em> answer, then save. For an order that must
+            be refused, replace <code>"expect"</code> with <code>"expectError": "RangeError"</code>.
+            Saved cases run in every test and every AI repair, and cannot be edited or deleted.
+          </p>
+          <textarea id="case-json" spellcheck="false" placeholder="Get a quote to draft a test case."></textarea>
+          <div class="row">
+            <button id="save-case">Save test case</button>
+            <span id="case-status" class="muted"></span>
+          </div>
+        </details>
       </section>
 
       <section class="wide">
@@ -258,28 +310,59 @@
         </table>
       </section>
 
-      <section class="wide">
-        <h2>AI repair <span id="llm-mode" class="pill muted"></span></h2>
-        <div class="row">
-          <button id="repair" class="primary" disabled>Repair with AI</button>
-          <span id="repair-status" class="muted">A failed test run can be repaired here.</span>
-        </div>
+      <section class="wide" id="incident">
+        <h2>Incident <span id="llm-mode" class="pill muted"></span></h2>
+        <ol class="steps" id="steps">
+          <li data-step="diagnosing">1. AI diagnoses</li>
+          <li data-step="awaiting-acceptance">2. You accept or dismiss</li>
+          <li data-step="repairing">3. AI repairs, sandbox verifies</li>
+          <li data-step="reviewing">4. AI reviews the test case</li>
+          <li data-step="decide">5. You approve and decide</li>
+        </ol>
+        <p id="incident-status" class="muted" style="margin: 0 0 4px">
+          No incident. A failed test run or a reported quote opens one; rolling back never waits for it.
+        </p>
+        <p id="incident-source" class="muted" style="margin: 0 0 12px"></p>
         <div class="split">
           <div>
             <h3>Progress</h3>
-            <ol id="repair-log" class="log"></ol>
+            <ol id="incident-log" class="log"></ol>
           </div>
           <div>
-            <h3>Diagnosis</h3>
+            <h3>AI diagnosis</h3>
             <pre id="diagnosis" class="muted">Not started.</pre>
           </div>
         </div>
+
+        <div id="answer-box" class="box" hidden>
+          <h3 style="margin-top: 0">The correct answer, proposed by the AI: check it, correct it if needed</h3>
+          <p id="answer-reasoning" class="muted"></p>
+          <textarea id="answer-json" spellcheck="false"></textarea>
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <button id="accept" class="primary" disabled>Accept: repair and verify in the sandbox</button>
+          <button id="dismiss" disabled>Dismiss</button>
+          <span id="accept-status" class="muted"></span>
+        </div>
+
         <h3>Proposed change to pricing.js</h3>
         <p id="explanation" class="muted"></p>
         <pre id="diff" class="muted">No verified patch yet.</pre>
         <div class="row" style="margin-top: 12px">
           <button id="approve" class="primary" disabled>Approve and deploy</button>
           <span id="approve-status" class="muted"></span>
+        </div>
+
+        <div id="review-box" class="box" hidden>
+          <h3 style="margin-top: 0">Add the reported case to the test set?</h3>
+          <ul id="review-checks" class="log"></ul>
+          <p id="review-advice"></p>
+          <div class="row" id="review-actions">
+            <input id="review-name" type="text" maxlength="120" style="flex: 1" />
+            <button id="add-case" class="primary" disabled>Add to the test set</button>
+            <button id="skip-case" disabled>Don't add</button>
+          </div>
+          <span id="review-status" class="muted"></span>
         </div>
       </section>
 
@@ -363,7 +446,7 @@
         );
 
         renderTests(state.lastTest);
-        renderRepair(state);
+        renderIncident(state);
 
         $('audit').textContent = audit.length
           ? audit
@@ -371,7 +454,7 @@
               .reverse()
               .map((e) =>
                 e.scenario
-                  ? `${e.at}  ${e.action}  "${e.scenario}"`
+                  ? `${e.at}  ${e.action}  "${e.scenario}"${e.incident ? `  (${e.incident})` : ''}`
                   : `${e.at}  ${e.action.padEnd(8)} ${e.from ?? '-'} -> ${e.to}${e.reason ? `  (${e.reason})` : ''}`,
               )
               .join('\n')
@@ -400,28 +483,112 @@
         );
       }
 
-      // ---- AI repair: follow a job over server-sent events ----
+      // ---- Incident: the AI advises at every step, the human decides ----
       let followingId = null;
+      let answerEdited = false;
+      const STEPS = ['diagnosing', 'awaiting-acceptance', 'repairing', 'reviewing', 'decide'];
 
-      function renderRepair({ lastTest, repair, llmMode }) {
+      function setStatus(id, cls, text) {
+        $(id).className = cls;
+        $(id).textContent = text;
+      }
+
+      function renderIncident({ incident: inc, llmMode }) {
         $('llm-mode').textContent = llmMode ? `LLM: ${llmMode}` : 'no LLM';
-        // One repair per failed run: blocked while one runs or has a fix waiting for approval.
-        const busy =
-          repair?.status === 'running' ||
-          (repair?.status === 'ready' && repair.releaseId === lastTest?.releaseId);
-        $('repair').disabled = !lastTest || lastTest.passed || busy || !llmMode;
-        if (repair && repair.id !== followingId) follow(repair.id);
-        $('approve').disabled = repair?.status !== 'ready';
-        if (repair?.status === 'approved') {
-          $('repair-status').className = 'ok';
-          $('repair-status').textContent = `Approved and deployed as ${repair.approvedRelease.id}.`;
-          $('approve-status').className = 'ok';
-          $('approve-status').textContent = 'Run the tests again to confirm the live release.';
+        if (!inc) return;
+        if (inc.id !== followingId) follow(inc.id);
+
+        // The step strip: done, current, still to come.
+        const finished = ['ready', 'approved'].includes(inc.status);
+        const caseSettled = inc.caseDecision || inc.result?.review?.applicable === false;
+        const allDone = inc.status === 'approved' && caseSettled;
+        const at = allDone ? STEPS.length : finished ? STEPS.length - 1 : STEPS.indexOf(inc.stage);
+        for (const li of $('steps').children) {
+          const i = STEPS.indexOf(li.dataset.step);
+          const current = i === at && inc.status !== 'failed' && inc.status !== 'dismissed';
+          li.className = current ? 'current' : i < at || (finished && i <= at) ? 'done' : '';
+        }
+
+        const waiting = inc.waiting === 'accept';
+        const isReport = inc.kind === 'report';
+        const status = {
+          running: waiting
+            ? `Waiting for you: read the diagnosis${isReport ? ', check the answer' : ''}, then accept or dismiss.`
+            : `The AI is working (${inc.stage})…`,
+          ready: 'Verified fix ready: review the diff, then approve. Decide on the test case below.',
+          approved: `Approved and deployed as ${inc.approvedRelease?.id}. Run the tests to confirm.`,
+          failed: `Failed: ${inc.result?.reason}. The release is unchanged; roll back or fix by hand.`,
+          dismissed: 'Dismissed. Nothing was changed.',
+        }[inc.status];
+        setStatus('incident-status', inc.status === 'failed' ? 'bad' : waiting ? 'warn' : 'muted', status);
+        $('incident-source').textContent = isReport
+          ? `${inc.id}: quote reported as wrong on ${inc.releaseId}. ${JSON.stringify(inc.report.cart)} → ${JSON.stringify(inc.report.actual)}`
+          : `${inc.id}: opened by a failed test run on ${inc.releaseId}.`;
+
+        $('answer-box').hidden = !isReport;
+        $('answer-json').disabled = !waiting;
+        $('accept').disabled = !waiting;
+        $('dismiss').disabled = !waiting;
+        if (inc.status !== 'running') $('accept-status').textContent = '';
+        $('approve').disabled = inc.status !== 'ready';
+        if (inc.status === 'approved') setStatus('approve-status', 'ok', `Deployed as ${inc.approvedRelease.id}.`);
+
+        renderReview(inc);
+      }
+
+      function renderReview(inc) {
+        const review = inc.result?.review;
+        $('review-box').hidden = !review;
+        if (!review) return;
+        if (review.applicable === false) {
+          $('review-checks').replaceChildren();
+          $('review-advice').textContent = review.reason;
+          $('review-actions').hidden = true;
+          return;
+        }
+        const c = review.checks;
+        const check = (ok, text) => el('li', { textContent: `${ok ? '✓' : '✗'} ${text}`, className: ok ? 'ok' : 'bad' });
+        $('review-checks').replaceChildren(
+          check(!c.duplicateOf, c.duplicateOf ? `Same input as "${c.duplicateOf}"` : 'No existing case has this input'),
+          check(c.failsOnBroken, c.failsOnBroken ? 'Fails on the broken release: it catches this bug' : 'Passes on the broken release'),
+          check(c.passesOnFix, c.passesOnFix ? 'Passes with the fix' : 'Fails with the fix'),
+          el('li', {
+            className: 'muted',
+            textContent: c.alsoFailingOnBroken.length
+              ? `Existing cases that also fail on the broken release: ${c.alsoFailingOnBroken.join('; ')}`
+              : 'No existing case fails on the broken release',
+          }),
+        );
+        $('review-advice').replaceChildren(
+          el('strong', { textContent: `Recommendation (${review.by === 'model' ? 'AI' : 'checks'}): ${review.recommendation === 'add' ? 'add it' : "don't add it"}. ` }),
+          review.reason,
+        );
+        $('review-actions').hidden = !!inc.caseDecision;
+        const open = !inc.caseDecision && ['ready', 'approved'].includes(inc.status);
+        $('add-case').disabled = !open;
+        $('skip-case').disabled = !open;
+        if (!$('review-name').value) $('review-name').value = cartLabel(inc.report.cart);
+        if (inc.caseDecision) {
+          setStatus(
+            'review-status',
+            'ok',
+            inc.caseDecision.added ? `Added to the test set as "${inc.caseDecision.scenario}".` : 'Not added. The decision is in the audit log.',
+          );
         }
       }
 
       function logLine(text, cls = '') {
-        $('repair-log').append(el('li', { textContent: text, className: cls }));
+        $('incident-log').append(el('li', { textContent: text, className: cls }));
+      }
+
+      function showAnswer(e, inc) {
+        $('answer-reasoning').textContent = e.error
+          ? `The AI could not propose an answer (${e.error}). This is what the live release returned: correct it.`
+          : e.reasoning;
+        if (answerEdited) return;
+        const fallback = inc?.report?.actual?.error ? { expectError: 'RangeError' } : { expect: inc?.report?.actual };
+        const answer = e.expectError ? { expectError: e.expectError } : e.expect ? { expect: e.expect } : fallback;
+        $('answer-json').value = JSON.stringify(answer, null, 2);
       }
 
       function showDiff(diff) {
@@ -436,8 +603,10 @@
         );
       }
 
-      function onRepairEvent(e) {
+      function onIncidentEvent(e) {
         if (e.type === 'status') logLine(e.message, 'muted');
+        if (e.type === 'expectation') showAnswer(e, state.incident);
+        if (e.type === 'stage' || e.type === 'waiting') refresh();
         if (e.type === 'diagnosis') {
           if ($('diagnosis').classList.contains('muted')) {
             $('diagnosis').className = '';
@@ -454,13 +623,9 @@
           }[e.outcome];
           logLine(`Attempt ${e.attempt} ${detail}`, e.outcome === 'passed' ? 'ok' : 'bad');
         }
+        if (e.type === 'review') logLine('The AI reviewed the reported test case: see below', 'muted');
         if (e.type === 'done') {
           const r = e.result;
-          $('repair-status').className = e.status === 'ready' ? 'ok' : 'bad';
-          $('repair-status').textContent =
-            e.status === 'ready'
-              ? `Verified fix ready after ${r.attempts} attempt(s). Review it, then approve.`
-              : `Repair failed: ${r.reason}. The rollback stands; fix by hand.`;
           if (r?.diff) showDiff(r.diff);
           if (r?.explanation) $('explanation').textContent = r.explanation;
           refresh();
@@ -469,19 +634,21 @@
 
       function follow(id) {
         followingId = id;
-        $('repair-log').replaceChildren();
-        $('diagnosis').className = 'muted';
-        $('diagnosis').textContent = 'Waiting for the model…';
-        $('diff').className = 'muted';
-        $('diff').textContent = 'No verified patch yet.';
+        answerEdited = false;
+        $('incident-log').replaceChildren();
+        setStatus('diagnosis', 'muted', 'Waiting for the model…');
+        setStatus('diff', 'muted', 'No verified patch yet.');
         $('explanation').textContent = '';
+        $('answer-json').value = '';
+        $('answer-reasoning').textContent = 'Waiting for the AI…';
         $('approve-status').textContent = '';
-        $('repair-status').className = 'muted';
-        $('repair-status').textContent = 'Repair running…';
-        const source = new EventSource(`/api/repairs/${id}/events`);
+        $('accept-status').textContent = '';
+        $('review-name').value = '';
+        $('review-status').textContent = '';
+        const source = new EventSource(`/api/incidents/${id}/events`);
         source.onmessage = (msg) => {
           const event = JSON.parse(msg.data);
-          onRepairEvent(event);
+          onIncidentEvent(event);
           if (event.type === 'done') source.close();
         };
         source.onerror = () => source.close();
@@ -499,22 +666,68 @@
 
       $('run-tests').onclick = (e) => act(e.target, () => api('POST', '/api/tests'));
 
-      $('repair').onclick = (e) => act(e.target, () => api('POST', '/api/repairs'));
+      // Errors from an incident action show next to its buttons.
+      const inline = (statusId, fn) => async () => {
+        try {
+          await fn();
+        } catch (err) {
+          setStatus(statusId, 'bad', err.message);
+        }
+      };
+
+      $('answer-json').oninput = () => (answerEdited = true);
+
+      $('accept').onclick = (e) =>
+        act(
+          e.target,
+          inline('accept-status', async () => {
+            let body = {};
+            if (state.incident.kind === 'report') {
+              try {
+                body = JSON.parse($('answer-json').value);
+              } catch (err) {
+                throw new Error(`the answer is not valid JSON: ${err.message}`);
+              }
+            }
+            await api('POST', `/api/incidents/${followingId}/accept`, body);
+            setStatus('accept-status', 'muted', 'Accepted: the AI is repairing.');
+          }),
+        );
+
+      $('dismiss').onclick = (e) =>
+        act(e.target, inline('accept-status', () => api('POST', `/api/incidents/${followingId}/dismiss`)));
 
       $('approve').onclick = (e) =>
-        act(e.target, () => api('POST', `/api/repairs/${followingId}/approve`));
+        act(e.target, inline('approve-status', () => api('POST', `/api/incidents/${followingId}/approve`)));
+
+      const decideCase = (add) => (e) =>
+        act(
+          e.target,
+          inline('review-status', () =>
+            api('POST', `/api/incidents/${followingId}/case`, { add, name: $('review-name').value }),
+          ),
+        );
+      $('add-case').onclick = decideCase(true);
+      $('skip-case').onclick = decideCase(false);
+
+      let lastQuoted = null;
+      $('report').onclick = (e) =>
+        act(e.target, async () => {
+          await api('POST', '/api/incidents', lastQuoted);
+          $('incident').scrollIntoView({ behavior: 'smooth' });
+        });
 
       // ---- Each quote drafts a test case as one editable JSON block ----
       let drafted = null; // the draft exactly as generated, to notice an unchanged answer
       let confirmUnchanged = false;
 
-      function draftName({ items, coupon }) {
+      function cartLabel({ items, coupon }) {
         const goods = items.map((i) => `${i.sku} x${i.qty}`).join(', ') || 'empty cart';
         return `${goods}${coupon ? ` with ${coupon}` : ''}`;
       }
 
       function showDraft(cart, quote) {
-        const draft = { name: draftName(cart), items: cart.items, coupon: cart.coupon ?? null, expect: quote };
+        const draft = { name: cartLabel(cart), items: cart.items, coupon: cart.coupon ?? null, expect: quote };
         drafted = JSON.stringify(draft);
         confirmUnchanged = false;
         $('case-json').value = JSON.stringify(draft, null, 2);
@@ -526,8 +739,12 @@
       $('quote').onclick = (e) =>
         act(e.target, async () => {
           const cart = JSON.parse($('cart').value);
+          lastQuoted = null;
+          $('report').disabled = true;
           const result = await api('POST', '/shop/quote', cart);
           $('quote-result').textContent = JSON.stringify(result, null, 2);
+          lastQuoted = cart;
+          $('report').disabled = false;
           showDraft(cart, result);
         });
 
