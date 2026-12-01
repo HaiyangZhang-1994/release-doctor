@@ -4,6 +4,7 @@ import { createApp } from './lib/app.js';
 import { createLiveLlm, createReplayLlm } from './lib/llm.js';
 import { createReleaseStore } from './lib/releases.js';
 import { runTests } from './lib/runTests.js';
+import { createScenarioStore } from './lib/scenarios.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT ?? 8787);
@@ -30,8 +31,11 @@ const llm =
     : createReplayLlm({ fixturesDir: `${root}fixtures/llm` });
 
 const store = createReleaseStore({ dir: dataDir });
-const testRelease = (fileContent) => runTests({ fileContent, scenariosFile });
-const app = createApp({ store, versionsDir: `${root}versions`, testRelease, llm });
+const scenarios = createScenarioStore({ builtinFile: scenariosFile, dir: dataDir, record: store.note });
+// Every run, including a repair's verification, uses the built-in and the saved cases.
+const testRelease = async (fileContent) =>
+  runTests({ fileContent, cases: (await scenarios.all()).cases });
+const app = createApp({ store, scenarios, versionsDir: `${root}versions`, testRelease, llm });
 
 app.listen(port, host, () => {
   console.log(`Release Doctor on http://${host}:${port} (data: ${dataDir}, LLM: ${llmMode})`);
