@@ -70,6 +70,21 @@ await call('POST', '/api/releases/r2/deploy');
 const failed = await call('POST', '/api/tests');
 expect(!failed.passed, `v2 fails ${failed.failed}/${failed.total} scenarios`);
 
+step('A customer gets a wrong WELCOME5 quote; save it as a test case');
+const cart = { items: [{ sku: 'TEE', priceCents: 2500, qty: 2 }], coupon: 'WELCOME5' };
+const wrong = await call('POST', '/shop/quote', cart);
+expect(wrong.shipping === 0, 'v2 gives free shipping on a 45.00 order');
+await call('POST', '/api/scenarios', {
+  name: 'WELCOME5 below the threshold after discount pays shipping',
+  ...cart,
+  expect: { subtotal: 5000, discount: 500, shipping: 599, total: 5099 },
+});
+const withSaved = await call('POST', '/api/tests');
+expect(
+  withSaved.total === failed.total + 1 && withSaved.failed === failed.failed + 1,
+  `the saved case runs too: ${withSaved.failed}/${withSaved.total} fail`,
+);
+
 step('Roll back (deterministic, no LLM)');
 const rollback = await call('POST', '/api/rollback', { from: 'r2', reason: 'tests failed' });
 expect(rollback.pointer.current === 'r1', 'r1 is live again');
