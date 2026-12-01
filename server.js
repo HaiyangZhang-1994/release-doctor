@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './lib/app.js';
+import { createLiveLlm, createReplayLlm } from './lib/llm.js';
 import { createReleaseStore } from './lib/releases.js';
 import { runTests } from './lib/runTests.js';
 
@@ -7,12 +9,25 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
 const dataDir = process.env.DATA_DIR ?? `${root}data`;
+const scenariosFile = `${root}scenarios/pricing.json`;
+
+// live when an API key is present, unless LLM_MODE=replay; replay needs no key.
+const apiKey = process.env.ANTHROPIC_API_KEY;
+const llmMode = process.env.LLM_MODE ?? (apiKey ? 'live' : 'replay');
+if (llmMode === 'live' && !apiKey) {
+  console.error('LLM_MODE=live needs ANTHROPIC_API_KEY');
+  process.exit(1);
+}
+const { description: spec } = JSON.parse(readFileSync(scenariosFile, 'utf8'));
+const llm =
+  llmMode === 'live'
+    ? createLiveLlm({ apiKey, model: process.env.LLM_MODEL, spec })
+    : createReplayLlm({ fixturesDir: `${root}fixtures/llm` });
 
 const store = createReleaseStore({ dir: dataDir });
-const scenariosFile = `${root}scenarios/pricing.json`;
 const testRelease = (fileContent) => runTests({ fileContent, scenariosFile });
-const app = createApp({ store, versionsDir: `${root}versions`, testRelease });
+const app = createApp({ store, versionsDir: `${root}versions`, testRelease, llm });
 
 app.listen(port, host, () => {
-  console.log(`Release Doctor on http://${host}:${port} (data: ${dataDir})`);
+  console.log(`Release Doctor on http://${host}:${port} (data: ${dataDir}, LLM: ${llmMode})`);
 });
