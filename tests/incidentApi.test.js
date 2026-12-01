@@ -112,6 +112,16 @@ test('accepted: the fix is verified but nothing ships before approval', async ()
   assert.equal((await store.list()).length, 2, 'no release created before approval');
 });
 
+test('a failed run does not replace a fix that waits for approval', async () => {
+  const id = await failedTests();
+  await acceptedFix(id);
+  const rerun = await api.post('/api/tests');
+  assert.equal(rerun.body.passed, false, 'the broken release is still live');
+  assert.equal(rerun.body.incidentId, null, 'no new incident over the pending fix');
+  assert.equal((await api.get('/api/state')).body.incident.id, id);
+  assert.equal((await api.post(`/api/incidents/${id}/approve`)).status, 200);
+});
+
 test('approval deploys exactly the verified file as a new release', async () => {
   const id = await failedTests();
   const job = await acceptedFix(id);
