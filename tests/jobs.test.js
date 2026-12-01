@@ -37,3 +37,24 @@ test('stages are emitted as events and shown publicly', async () => {
   assert.equal(shown.stage, 'diagnosing');
   assert.equal(shown.waiting, null);
 });
+
+test('a listener that throws neither fails the job nor stops the others', async () => {
+  const jobs = createJobs();
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const job = jobs.start({ kind: 'test' }, async (emit) => {
+    await gate;
+    emit({ type: 'status', message: 'working' });
+    return { status: 'ready' };
+  });
+  const seen = [];
+  jobs.subscribe(job.id, () => {
+    throw new Error('the client went away');
+  });
+  jobs.subscribe(job.id, (event) => seen.push(event.type));
+  release();
+  await job.done;
+
+  assert.equal(job.status, 'ready');
+  assert.deepEqual(seen, ['status', 'done']);
+});
