@@ -1,0 +1,53 @@
+{
+  "description": "Checkout pricing rules. Amounts are integer cents. Free shipping applies when the amount after discount is at least 4900; otherwise shipping is 599. An empty cart costs nothing. Quantities must be positive integers.",
+  "cases": [
+    {
+      "name": "single item below the free-shipping threshold",
+      "call": "quote",
+      "args": [[{ "sku": "TEE", "priceCents": 1500, "qty": 2 }]],
+      "expect": { "subtotal": 3000, "discount": 0, "shipping": 599, "total": 3599 }
+    },
+    {
+      "name": "free shipping exactly at the threshold",
+      "call": "quote",
+      "args": [[{ "sku": "COAT", "priceCents": 4900, "qty": 1 }]],
+      "expect": { "subtotal": 4900, "discount": 0, "shipping": 0, "total": 4900 }
+    },
+    {
+      "name": "SAVE10 rounds to the nearest cent",
+      "call": "quote",
+      "args": [[{ "sku": "CAP", "priceCents": 999, "qty": 1 }], "SAVE10"],
+      "expect": { "subtotal": 999, "discount": 100, "shipping": 599, "total": 1498 }
+    },
+    {
+      "name": "a discount that drops the order below the threshold brings shipping back",
+      "call": "quote",
+      "args": [[{ "sku": "TEE", "priceCents": 2500, "qty": 2 }], "SAVE10"],
+      "expect": { "subtotal": 5000, "discount": 500, "shipping": 599, "total": 5099 }
+    },
+    {
+      "name": "empty cart",
+      "call": "quote",
+      "args": [[]],
+      "expect": { "subtotal": 0, "discount": 0, "shipping": 0, "total": 0 }
+    },
+    {
+      "name": "unknown coupon is ignored",
+      "call": "quote",
+      "args": [[{ "sku": "SOCK", "priceCents": 1000, "qty": 1 }], "BOGUS"],
+      "expect": { "subtotal": 1000, "discount": 0, "shipping": 599, "total": 1599 }
+    },
+    {
+      "name": "zero quantity is rejected",
+      "call": "quote",
+      "args": [[{ "sku": "TEE", "priceCents": 1500, "qty": 0 }]],
+      "expectError": "RangeError"
+    },
+    {
+      "name": "fractional quantity is rejected",
+      "call": "quote",
+      "args": [[{ "sku": "TEE", "priceCents": 1500, "qty": 1.5 }]],
+      "expectError": "RangeError"
+    }
+  ]
+}
