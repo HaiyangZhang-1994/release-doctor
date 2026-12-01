@@ -1,5 +1,7 @@
 // Drives the whole flow through the HTTP API and fails loudly if any step goes wrong:
-// v1 → v2 → tests fail → rollback → AI repair → approve → tests pass.
+// v1 → v2 → a customer reports a wrong quote → the AI diagnoses and proposes the answer →
+// roll back (no LLM) → accept → repair verified in the sandbox → approve → the AI reviews the
+// reported case → add it → tests pass → v2 again: the saved case catches the regression.
 // Usage: node scripts/demo.mjs [base URL]   (default http://127.0.0.1:8787)
 // It expects a fresh data volume (`docker compose down -v` resets it).
 
@@ -25,32 +27,50 @@ function expect(condition, message) {
   console.log(`  ✓ ${message}`);
 }
 
-/** Follow the repair's server-sent events until it is done, printing progress. */
-async function followRepair(id) {
-  const res = await fetch(`${base}/api/repairs/${id}/events`);
+const seen = new Map(); // incident id → events already printed
+const received = new Map(); // incident id → every event so far
+
+/**
+ * Follow an incident's server-sent events, printing what is new, until stop(event) is true.
+ * Returns that event.
+ */
+async function follow(id, stop) {
+  const controller = new AbortController();
+  const res = await fetch(`${base}/api/incidents/${id}/events`, { signal: controller.signal });
   const decoder = new TextDecoder();
   let buffer = '';
-  let printedDiagnosis = false;
-  for await (const chunk of res.body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let index;
-    while ((index = buffer.indexOf('\n\n')) >= 0) {
-      const event = JSON.parse(buffer.slice(0, index).replace(/^data: /, ''));
-      buffer = buffer.slice(index + 2);
-      if (event.type === 'diagnosis') {
-        if (!printedDiagnosis) process.stdout.write('  diagnosis: ');
-        printedDiagnosis = true;
-        process.stdout.write(event.text.replace(/\n/g, '\n  '));
-      } else if (event.type === 'status') {
-        console.log(`\n  … ${event.message}`);
-      } else if (event.type === 'attempt') {
-        console.log(`  attempt ${event.attempt}: ${event.outcome}`);
-      } else if (event.type === 'done') {
-        return event;
+  let index = 0;
+  let inDiagnosis = false;
+  try {
+    for await (const chunk of res.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let end;
+      while ((end = buffer.indexOf('\n\n')) >= 0) {
+        const event = JSON.parse(buffer.slice(0, end).replace(/^data: /, ''));
+        buffer = buffer.slice(end + 2);
+        if (index++ >= (seen.get(id) ?? 0)) {
+          seen.set(id, index);
+          received.set(id, [...(received.get(id) ?? []), event]);
+          if (event.type === 'diagnosis') {
+            if (!inDiagnosis) process.stdout.write('  AI diagnosis: ');
+            inDiagnosis = true;
+            process.stdout.write(event.text.replace(/\n/g, '\n  '));
+          } else {
+            if (inDiagnosis) process.stdout.write('\n');
+            inDiagnosis = false;
+            if (event.type === 'status') console.log(`  … ${event.message}`);
+            if (event.type === 'expectation') console.log(`  AI's answer: ${JSON.stringify(event.expect ?? event.expectError)}\n    ${event.reasoning}`);
+            if (event.type === 'attempt') console.log(`  attempt ${event.attempt}: ${event.outcome}`);
+            if (event.type === 'review') console.log(`  AI review: ${event.recommendation} — ${event.reason}`);
+          }
+        }
+        if (stop(event)) return event;
       }
     }
+  } finally {
+    controller.abort();
   }
-  throw new Error('event stream ended before the repair was done');
+  throw new Error('event stream ended early');
 }
 
 const state = await call('GET', '/api/state');
@@ -62,43 +82,61 @@ console.log(`Release Doctor at ${base} (LLM: ${state.llmMode})`);
 step('Create and deploy v1');
 await call('POST', '/api/releases', { version: 'v1' });
 await call('POST', '/api/releases/r1/deploy');
-expect((await call('POST', '/api/tests')).passed, 'v1 passes all scenarios');
+const v1Run = await call('POST', '/api/tests');
+expect(v1Run.passed && v1Run.incidentId === null, `v1 passes all ${v1Run.total} cases; no incident`);
 
-step('Create and deploy v2 (new coupon, two regressions)');
+step('Deploy v2 (a new WELCOME5 coupon)');
 await call('POST', '/api/releases', { version: 'v2' });
 await call('POST', '/api/releases/r2/deploy');
-const failed = await call('POST', '/api/tests');
-expect(!failed.passed, `v2 fails ${failed.failed}/${failed.total} scenarios`);
-
-step('A customer gets a wrong WELCOME5 quote; save it as a test case');
 const cart = { items: [{ sku: 'TEE', priceCents: 2500, qty: 2 }], coupon: 'WELCOME5' };
 const wrong = await call('POST', '/shop/quote', cart);
-expect(wrong.shipping === 0, 'v2 gives free shipping on a 45.00 order');
-await call('POST', '/api/scenarios', {
-  name: 'WELCOME5 below the threshold after discount pays shipping',
-  ...cart,
-  expect: { subtotal: 5000, discount: 500, shipping: 599, total: 5099 },
-});
-const withSaved = await call('POST', '/api/tests');
-expect(
-  withSaved.total === failed.total + 1 && withSaved.failed === failed.failed + 1,
-  `the saved case runs too: ${withSaved.failed}/${withSaved.total} fail`,
-);
+expect(wrong.shipping === 0, 'a customer gets free shipping on a 45.00 order');
 
-step('Roll back (deterministic, no LLM)');
-const rollback = await call('POST', '/api/rollback', { from: 'r2', reason: 'tests failed' });
-expect(rollback.pointer.current === 'r1', 'r1 is live again');
+step('The customer reports the quote: the AI steps in');
+const { id } = await call('POST', '/api/incidents', cart);
+await follow(id, (e) => e.type === 'waiting');
+expect((await call('GET', `/api/incidents/${id}`)).waiting === 'accept', 'diagnosed; the AI waits for a human');
+const proposed = received.get(id).find((e) => e.type === 'expectation');
+expect(proposed?.expect?.shipping === 599, 'the AI says shipping should be 5.99');
 
-step('Repair with AI in the sandbox');
-const { id } = await call('POST', '/api/repairs');
-const done = await followRepair(id);
+step('Roll back right away (deterministic, no LLM)');
+const rollback = await call('POST', '/api/rollback', { from: 'r2', reason: 'customer report' });
+expect(rollback.pointer.current === 'r1', 'r1 is live again while the incident goes on');
+
+step('Accept the diagnosis and the answer: repair, verified in the sandbox');
+await call('POST', `/api/incidents/${id}/accept`, { expect: proposed.expect });
+const done = await follow(id, (e) => e.type === 'done');
 expect(done.status === 'ready', `a verified fix is ready after ${done.result.attempts} attempt(s)`);
+expect(
+  done.result.verification.total === v1Run.total + 1 && done.result.verification.failed === 0,
+  `it passes all ${done.result.verification.total} cases, the reported one included`,
+);
 console.log(`\n  diff:\n${done.result.diff.replace(/^/gm, '    ')}`);
 
 step('Approve and deploy');
-const approved = await call('POST', `/api/repairs/${id}/approve`);
+const approved = await call('POST', `/api/incidents/${id}/approve`);
 expect(approved.pointer.current === approved.release.id, `${approved.release.id} is live`);
-const retest = await call('POST', '/api/tests');
-expect(retest.passed, `${retest.releaseId} passes ${retest.total}/${retest.total} scenarios`);
 
-console.log('\nDone. Open the dashboard to see the audit log.');
+step("Decide on the AI's review of the reported case");
+expect(done.result.review.recommendation === 'add', `recommended by ${done.result.review.by === 'model' ? 'the AI' : 'the checks'}: add it`);
+const decision = await call('POST', `/api/incidents/${id}/case`, {
+  add: true,
+  name: 'WELCOME5 order below the threshold after discount pays shipping',
+});
+expect(decision.added, `added to the test set as "${decision.scenario}"`);
+const retest = await call('POST', '/api/tests');
+expect(retest.passed, `${retest.releaseId} passes ${retest.total}/${retest.total} cases`);
+
+step('Regression check: v2 goes live again by mistake');
+await call('POST', '/api/releases/r2/deploy');
+const again = await call('POST', '/api/tests');
+const caught = again.results.find((r) => r.name === decision.scenario);
+expect(!again.passed && caught && !caught.pass, 'the saved case catches the regression');
+expect(again.incidentId !== null, `and the AI steps in again (${again.incidentId})`);
+await follow(again.incidentId, (e) => e.type === 'waiting');
+await call('POST', `/api/incidents/${again.incidentId}/dismiss`);
+console.log('  … dismissed: the known fix goes back instead');
+await call('POST', `/api/releases/${approved.release.id}/deploy`);
+expect((await call('POST', '/api/tests')).passed, `${approved.release.id} is live again and passes`);
+
+console.log('\nDone. Open the dashboard to see the incident and the audit log.');
