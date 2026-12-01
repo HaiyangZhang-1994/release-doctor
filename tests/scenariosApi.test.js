@@ -95,7 +95,8 @@ test('the repair is verified against saved cases too', async () => {
   await jobs.get(ok.body.id).done;
   const ready = (await api.get(`/api/repairs/${ok.body.id}`)).body;
   assert.equal(ready.status, 'ready');
-  assert.deepEqual(ready.result.verification, { total: 9, failed: 0 });
+  assert.equal(ready.result.verification.total, 9);
+  assert.equal(ready.result.verification.failed, 0);
 });
 
 test('a saved case the fix does not satisfy stops the repair', async () => {
