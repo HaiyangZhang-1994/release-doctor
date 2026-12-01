@@ -11,6 +11,14 @@ repairs it with an LLM in a sandbox, behind human approval.
 - Tests: `node:test` (built in). No bundler, no frontend build: `public/index.html` is static
 - Keep dependencies minimal; state the reason for each new one in the commit message
 
+## Commands
+
+- `npm ci`, then `npm test` (all suites; no network, no API key)
+- One file: `node --test tests/repair.test.js`
+- Run: `npm start` (port 8787), or `docker compose up -d --build --wait`; reset with
+  `docker compose down -v`
+- End to end against a fresh instance: `node scripts/demo.mjs`
+
 ## Rules
 
 - The invariants in [DESIGN.md](DESIGN.md) are never violated. In particular: rollback never calls

@@ -77,7 +77,20 @@ the data is a handful of small files, and atomic rename gives everything a datab
   failures are structured for the model and the model cannot hide code in a test.
 - **Jobs are in memory.** A restart loses repair jobs, not releases. Releases are on disk.
 
-## Step plan (one commit or more per step, tests first)
+- **Container hardening over features.** The service container runs as non-root with a read-only
+  root filesystem and no capabilities; only `/data` and the sandbox's `/tmp` are writable. The
+  dashboard has no login, so the port is published on loopback only.
+
+## What I would do next
+
+- Trigger tests from a canary: send a slice of real traffic to the new release and roll back
+  automatically on error-rate or latency regressions, keeping the button for manual runs.
+- Hold-out scenarios the model never sees, so a patch cannot overfit to the visible failures.
+- A container sandbox (`--network none`) when Docker is available, keeping the child process as the
+  fallback.
+- Persist repair jobs (SQLite) and add authentication before exposing the dashboard.
+
+## Step plan (one commit or more per step, tests first) — done
 
 1. Docs: this design, README, CLAUDE.md, AI_WORKFLOW.md skeleton
 2. Release store: immutable releases, atomic pointer, deploy, rollback, audit
