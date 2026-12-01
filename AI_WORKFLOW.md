@@ -44,6 +44,21 @@ _To be written by the engineer._
    its output is schema-validated, statically checked, executed only in the sandbox, and shipped
    only after a human approves a hash-matched artifact.
 
+## How the project evolved
+
+The requirements changed twice after the first version; each change is a round of commits, tagged so
+any round can be checked out and demoed (`git checkout round-1-ai-repair`).
+
+| Tag | Commits | What I asked for | What changed |
+| --- | --- | --- | --- |
+| `round-1-ai-repair` | `b488493`…`cf19bfb` (14) | Deploy, test, roll back, AI repair in a sandbox, approve | The base: release store, sandbox, repair loop, dashboard, Docker, CI |
+| `round-2-test-cases` | `b7cd581`…`503b6ad` (6) | Turn a wrong quote into a test case | Append-only saved cases; the form became one editable JSON draft |
+| `round-3-ai-every-step` | `8b261ab`…`c97aecf` (8) | The AI in every step, the human deciding | Incidents replace repairs: proposed answer, acceptance, case review |
+
+Later rounds replace earlier features rather than patching them (the JSON draft replaced the form;
+incidents replaced `/api/repairs`). History is never rewritten, so each replacement and its reason
+stays readable in the commit messages.
+
 ## Where AI helped
 
 **Choosing the sandbox.** I wanted generated code to run isolated, but Docker-in-Docker would have
