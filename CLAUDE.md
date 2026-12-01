@@ -2,8 +2,9 @@
 
 Guide for Claude Code in this repository. Read [DESIGN.md](DESIGN.md) before any non-trivial change.
 
-**Project:** one Express service that releases `pricing.js`, tests it on demand, rolls it back, and
-repairs it with an LLM in a sandbox, behind human approval.
+**Project:** one Express service that releases `pricing.js` and handles incidents: a failed test
+run or a reported quote. The LLM diagnoses, proposes the correct answer, repairs in a sandbox and
+reviews whether the case should join the test set; a human accepts, approves and decides.
 
 ## Stack
 
@@ -22,7 +23,9 @@ repairs it with an LLM in a sandbox, behind human approval.
 ## Rules
 
 - The invariants in [DESIGN.md](DESIGN.md) are never violated. In particular: rollback never calls
-  the LLM, a patch changes only `pricing.js`, never change a scenario or a test to make it pass.
+  the LLM, a patch changes only `pricing.js`, never change a scenario or a test to make it pass,
+  the model advises and a human decides (accept, approve, add a case).
+- A guard belongs on the server with a test, not only in the UI.
 - Keep logic free of I/O where possible and inject dependencies (clock, filesystem paths, the LLM,
   the test runner), so tests need no network and no API key.
 - Validate every external input: request bodies, model output.

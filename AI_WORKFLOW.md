@@ -2,11 +2,12 @@
 
 ## What the project does
 
-Release Doctor releases a small piece of business code (`pricing.js`, a checkout calculator), tests
-the live release on demand, rolls it back with one click, and asks an LLM to repair a broken
-release. The repair runs in a sandbox against the same tests, retries with the test feedback, and a
-human approves the verified fix before it becomes a new release. Everything is one Express service
-and one static page; state is a few files written atomically.
+Release Doctor releases a small piece of business code (`pricing.js`, a checkout calculator) and
+handles incidents: a failed test run or a quote a customer reports as wrong. The AI takes part in
+every step: it diagnoses, proposes the correct answer, repairs the code in a sandbox (retrying with
+the test feedback) and reviews whether the incident should become a test. A human accepts, approves
+the hash-checked fix and decides on the test; rollback never waits for the AI. Everything is one
+Express service and one static page; state is a few files written atomically.
 
 ## Why this project
 
@@ -17,9 +18,10 @@ _To be written by the engineer._
 - **Claude Code** (desktop app, Code tab) was the only development interface: planning, code,
   tests, shell, git, Docker, and driving the dashboard in its built-in browser for manual checks.
 - **Model:** Claude Opus 5.5 for all development work.
-- **In the product:** the live repair mode calls `claude-opus-5-5` through `@anthropic-ai/sdk`:
-  a streamed diagnosis, then a patch requested with a JSON schema (structured output), with
-  server-side fallbacks on refusal. Replay mode uses recorded answers so the demo needs no key.
+- **In the product:** live mode calls `claude-opus-5-5` through `@anthropic-ai/sdk`: a streamed
+  diagnosis, then three structured-output calls (JSON schema): the correct answer for a reported
+  quote, the patch, and the test-case review; with server-side fallbacks on refusal. Replay mode
+  uses recorded answers so the demo needs no key.
 
 ## How AI was integrated into the workflow
 
@@ -72,6 +74,13 @@ the human types the expected result, because copying the current output would ma
 expected result. The feature shipped in three commits (store, API, dashboard). RAG is written
 down as a next step in DESIGN.md.
 
+**Keeping the model from grading itself.** I then asked for the AI in every step, including
+proposing the correct answer and reviewing the new case. Claude flagged the risk: if the model
+writes the expected answer and the patch, it judges its own fix. So the answer is only a proposal
+the human confirms before it is used, the fix must also pass every human-confirmed case, and the
+review computes facts without the model (duplicate input; fails on the broken release, so it
+catches the bug). Only coverage is left to the model, and only for cases the checks leave open.
+
 ## Where AI output needed correction
 
 **A guard test that leaked.** To prove the sandbox blocks writes, Claude switched `--permission`
@@ -98,6 +107,13 @@ empty fields for name and each amount, so the user typed everything. I asked for
 block to correct instead. The rule survived in a cheaper form: the draft holds the live answer, and
 saving it unchanged needs a second click after a warning. Lesson: enforce a safety rule at the one
 risky moment, not by making every save slow.
+
+**A guard lost in the redesign.** Moving from "Repair with AI" to incidents, all 99 tests passed,
+but clicking through the dashboard showed that re-running the tests while a fix waited for approval
+opened a new incident, and the page moved to it, leaving the fix with no Approve button. The old
+version had prevented this, but only by disabling a button in the UI, with no test, so the redesign
+dropped it silently. The server now refuses, with a regression test. Lesson: a guard belongs on the
+server with a test; a guard that lives only in the UI disappears in the next rewrite.
 
 ## Lessons learned
 
